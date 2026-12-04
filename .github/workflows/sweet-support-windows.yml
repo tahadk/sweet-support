@@ -1,4 +1,5 @@
 name: sWeet-Support Windows build
+# Builds the branded Windows x64 installer and publishes it to the "sweet-support" release.
 
 on:
   workflow_dispatch:
