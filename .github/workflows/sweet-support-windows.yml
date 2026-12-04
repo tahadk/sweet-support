@@ -1,0 +1,15 @@
+name: sWeet-Support Windows build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/flutter-build-windows.yml
+    secrets: inherit
+    with:
+      upload-artifact: true
+      upload-tag: "sweet-support"
