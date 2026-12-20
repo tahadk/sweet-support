@@ -18,6 +18,6 @@ and installer links point to ath-technology.com, and "Powered by" is hidden. The
 ## ATH AI Assistant
 
 Windows home screen button "Assistant IA ATH" (`flutter/lib/desktop/pages/ath_assistant.dart`): the client
-describes a problem, Claude proposes PowerShell commands one at a time through the relay in `ai-relay/`,
+enters a one-time ATH code (created on the relay's /admin page) and describes a problem, Claude proposes PowerShell commands one at a time through the relay in `ai-relay/`,
 read-only diagnostics run automatically (can be turned off), and every change waits for the client's
 "Autoriser". Setup of the relay: `ai-relay/README.md`.

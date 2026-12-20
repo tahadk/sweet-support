@@ -3,6 +3,7 @@
 // The client starts it, describes the problem, and sees every command before it runs.
 // Read-only diagnostics can run on their own; anything that changes the PC waits for the
 // client's click. The Claude API key lives on the ATH relay server (ai-relay/), never here.
+// Each session needs a one-time code that the ATH technician gives the client.
 
 import 'dart:async';
 import 'dart:convert';
@@ -12,7 +13,6 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 const String athAiUrl = 'https://remote-ai.ath-technology.com';
-const String athAiAppKey = 'athr-0405e7634bc937a471fc7953cd1c794f6f6c89a3d15552f9';
 const Duration _commandTimeout = Duration(minutes: 2);
 const Color _athNavy = Color(0xFF283246);
 const Color _athSteel = Color(0xFF5582A0);
@@ -62,6 +62,7 @@ class AthAssistantDialog extends StatefulWidget {
 
 class _AthAssistantDialogState extends State<AthAssistantDialog> {
   final _input = TextEditingController();
+  final _code = TextEditingController();
   final _scroll = ScrollController();
   final List<_Entry> _log = [];
   bool _consent = false;
@@ -78,6 +79,7 @@ class _AthAssistantDialogState extends State<AthAssistantDialog> {
   void dispose() {
     _running?.kill();
     _input.dispose();
+    _code.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -96,7 +98,7 @@ class _AthAssistantDialogState extends State<AthAssistantDialog> {
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
     final res = await http
         .post(Uri.parse('$athAiUrl$path'),
-            headers: {'content-type': 'application/json', 'x-ath-key': athAiAppKey},
+            headers: {'content-type': 'application/json'},
             body: jsonEncode(body))
         .timeout(const Duration(minutes: 5));
     final decoded = utf8.decode(res.bodyBytes);
@@ -105,6 +107,9 @@ class _AthAssistantDialogState extends State<AthAssistantDialog> {
       try {
         detail = (jsonDecode(decoded) as Map<String, dynamic>)['detail'].toString();
       } catch (_) {}
+      if (res.statusCode == 403) {
+        throw Exception('Code ATH invalide ou déjà utilisé. Demandez un nouveau code à ATH Technology.');
+      }
       throw Exception('Serveur IA ${res.statusCode}: $detail');
     }
     return jsonDecode(decoded) as Map<String, dynamic>;
@@ -166,7 +171,8 @@ $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
 
   Future<void> _start() async {
     final problem = _input.text.trim();
-    if (problem.isEmpty || !_consent) return;
+    final code = _code.text.trim();
+    if (problem.isEmpty || code.isEmpty || !_consent) return;
     _input.clear();
     setState(() {
       _started = true;
@@ -178,6 +184,7 @@ $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
       final info = await _systemInfo();
       final res = await _post('/v1/sessions', {
         'problem': problem,
+        'code': code,
         'sysinfo': info,
         'machine': Platform.localHostname,
       });
@@ -189,7 +196,12 @@ $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
   }
 
   void _fail(Object e) {
-    _add(_Kind.error, 'Impossible de joindre l\'assistant ATH. Vérifiez votre connexion Internet ou contactez ATH Technology.', '$e');
+    final msg = '$e';
+    if (msg.contains('Code ATH')) {
+      _add(_Kind.error, msg.replaceFirst('Exception: ', ''));
+    } else {
+      _add(_Kind.error, 'Impossible de joindre l\'assistant ATH. Vérifiez votre connexion Internet ou contactez ATH Technology.', msg);
+    }
     if (mounted) {
       setState(() {
         _busy = false;
@@ -416,6 +428,16 @@ $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
             'modification de votre ordinateur attend votre accord. Vous pouvez arrêter à '
             'tout moment.'),
         const SizedBox(height: 8),
+        TextField(
+          controller: _code,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            labelText: 'Code ATH (donné par votre technicien)',
+            counterText: '',
+          ),
+        ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           value: _consent,
@@ -499,7 +521,7 @@ $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                         backgroundColor: _athSteel, foregroundColor: Colors.white),
-                    onPressed: canType && (_started || _consent)
+                    onPressed: canType && (_started || (_consent && _code.text.trim().isNotEmpty))
                         ? (_started ? _answer : _start)
                         : null,
                     child: Text(_started ? 'Envoyer' : 'Démarrer'),

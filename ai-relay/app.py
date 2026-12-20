@@ -3,6 +3,9 @@
 Runs on the ATH server. The ATH Remote app on a client's PC talks to this service; this service
 talks to Claude. The Claude API key stays here and never reaches client PCs.
 
+Access: each session needs a one-time ATH code (6 digits) that the ATH technician creates on
+the /admin page and gives to the client, so nobody else can spend the Claude credits.
+
 Flow: the app opens a session with the client's description of the problem and basic system
 info. Claude answers with one action at a time (run a PowerShell command, ask the client a
 question, or finish). The app shows each action to the client, runs it only if allowed, and
@@ -20,13 +23,13 @@ from collections import deque
 from typing import Any, Optional
 
 import anthropic
-from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 MODEL = os.environ.get("ATH_AI_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("ATH_AI_EFFORT", "high")
-APP_KEY = os.environ.get("ATH_AI_APP_KEY", "")
+CODE_TTL = int(os.environ.get("ATH_AI_CODE_TTL_SECONDS", str(24 * 3600)))
 ADMIN_KEY = os.environ.get("ATH_AI_ADMIN_KEY", "")
 MAX_SESSIONS_PER_DAY = int(os.environ.get("ATH_AI_MAX_SESSIONS_PER_DAY", "40"))
 MAX_STEPS = int(os.environ.get("ATH_AI_MAX_STEPS", "40"))
@@ -136,6 +139,7 @@ class Session:
 SESSIONS: dict[str, Session] = {}
 SESSIONS_LOCK = threading.Lock()
 STARTS: deque[float] = deque()
+CODES: dict[str, float] = {}  # one-time access code -> expiry time
 
 
 def _prune() -> None:
@@ -145,10 +149,19 @@ def _prune() -> None:
             del SESSIONS[sid]
         while STARTS and now - STARTS[0] > 86400:
             STARTS.popleft()
+        for code in [c for c, exp in CODES.items() if exp < now]:
+            del CODES[code]
 
 
-def _check_app_key(key: Optional[str]) -> None:
-    if not APP_KEY or not key or not secrets.compare_digest(key, APP_KEY):
+def _session(sid: str) -> "Session":
+    session = SESSIONS.get(sid)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session expired")
+    return session
+
+
+def _check_admin(key: str) -> None:
+    if not ADMIN_KEY or not secrets.compare_digest(key, ADMIN_KEY):
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
@@ -220,6 +233,7 @@ def _ask_claude(session: Session) -> dict[str, Any]:
 
 
 class StartBody(BaseModel):
+    code: str = Field(min_length=1, max_length=20)
     problem: str = Field(min_length=1, max_length=4000)
     sysinfo: str = Field(default="", max_length=MAX_OUTPUT_CHARS)
     machine: str = Field(default="", max_length=200)
@@ -244,10 +258,11 @@ def health() -> dict[str, str]:
 
 
 @app.post("/v1/sessions")
-def start_session(body: StartBody, request: Request, x_ath_key: Optional[str] = Header(default=None)) -> dict[str, Any]:
-    _check_app_key(x_ath_key)
+def start_session(body: StartBody, request: Request) -> dict[str, Any]:
     _prune()
     with SESSIONS_LOCK:
+        if CODES.pop(body.code.strip(), None) is None:
+            raise HTTPException(status_code=403, detail="invalid or used code")
         if len(STARTS) >= MAX_SESSIONS_PER_DAY:
             raise HTTPException(status_code=429, detail="daily limit reached")
         STARTS.append(time.time())
@@ -268,11 +283,8 @@ def start_session(body: StartBody, request: Request, x_ath_key: Optional[str] = 
 
 
 @app.post("/v1/sessions/{sid}/result")
-def post_result(sid: str, body: ResultBody, x_ath_key: Optional[str] = Header(default=None)) -> dict[str, Any]:
-    _check_app_key(x_ath_key)
-    session = SESSIONS.get(sid)
-    if session is None:
-        raise HTTPException(status_code=404, detail="session expired")
+def post_result(sid: str, body: ResultBody) -> dict[str, Any]:
+    session = _session(sid)
     with session.lock:
         if session.done:
             raise HTTPException(status_code=409, detail="session finished")
@@ -295,8 +307,7 @@ def post_result(sid: str, body: ResultBody, x_ath_key: Optional[str] = Header(de
 
 
 @app.post("/v1/sessions/{sid}/stop")
-def stop_session(sid: str, x_ath_key: Optional[str] = Header(default=None)) -> dict[str, str]:
-    _check_app_key(x_ath_key)
+def stop_session(sid: str) -> dict[str, str]:
     session = SESSIONS.get(sid)
     if session is not None:
         session.done = True
@@ -304,10 +315,22 @@ def stop_session(sid: str, x_ath_key: Optional[str] = Header(default=None)) -> d
     return {"status": "stopped"}
 
 
+@app.post("/admin/codes")
+def new_code(key: str = "") -> RedirectResponse:
+    _check_admin(key)
+    _prune()
+    with SESSIONS_LOCK:
+        code = f"{secrets.randbelow(10**6):06d}"
+        while code in CODES:
+            code = f"{secrets.randbelow(10**6):06d}"
+        CODES[code] = time.time() + CODE_TTL
+    log.info("new access code created")
+    return RedirectResponse(f"/admin?key={key}&code={code}", status_code=303)
+
+
 @app.get("/admin", response_class=HTMLResponse)
-def admin(key: str = "") -> str:
-    if not ADMIN_KEY or not secrets.compare_digest(key, ADMIN_KEY):
-        raise HTTPException(status_code=401, detail="unauthorized")
+def admin(key: str = "", code: str = "") -> str:
+    _check_admin(key)
     _prune()
     rows = []
     for s in sorted(SESSIONS.values(), key=lambda v: v.created, reverse=True):
@@ -322,6 +345,11 @@ def admin(key: str = "") -> str:
     return (
         "<!doctype html><meta charset=utf-8><title>ATH Remote AI sessions</title>"
         "<body style='font-family:sans-serif;max-width:960px;margin:2em auto;color:#1B2333'>"
-        f"<h1 style='color:#283246'>ATH Remote AI sessions</h1><p>{len(STARTS)} started in the last 24 h "
+        f"<h1 style='color:#283246'>ATH Remote AI sessions</h1>"
+        f"<form method=post action='/admin/codes?key={html.escape(key)}'><button style='font-size:1.1em;padding:.5em 1em'>"
+        f"Nouveau code client</button></form>"
+        + (f"<p style='font-size:2.2em;letter-spacing:.15em;color:#5582A0'><b>{html.escape(code)}</b></p>"
+           f"<p>Code à usage unique, valable {CODE_TTL // 3600} h. Le client le saisit dans Assistant IA ATH.</p>" if code else "")
+        + f"<p>{len(CODES)} code(s) non utilisé(s). {len(STARTS)} sessions started in the last 24 h "
         f"(limit {MAX_SESSIONS_PER_DAY}).</p>{''.join(rows) or '<p>No sessions.</p>'}</body>"
     )
