@@ -14,3 +14,10 @@ Rebranded as **ATH Remote**, a product of ATH Technology: app name `ATH-Remote` 
 `ATH-Remote.exe`), ATH logo and colors (navy #283246, steel #5582A0), Windows file metadata, About page
 and installer links point to ath-technology.com, and "Powered by" is hidden. The Windows build publishes
 `ATH-Remote-<version>-x86_64.exe` and `.msi` to the `ath-remote` release. Same server and key as before.
+
+## ATH AI Assistant
+
+Windows home screen button "Assistant IA ATH" (`flutter/lib/desktop/pages/ath_assistant.dart`): the client
+describes a problem, Claude proposes PowerShell commands one at a time through the relay in `ai-relay/`,
+read-only diagnostics run automatically (can be turned off), and every change waits for the client's
+"Autoriser". Setup of the relay: `ai-relay/README.md`.

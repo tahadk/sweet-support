@@ -1,0 +1,18 @@
+# ATH Remote AI relay, for Dokploy (Compose, build path: ai-relay).
+# Set these in Dokploy's Environment tab:
+#   ANTHROPIC_API_KEY   your Claude API key (console.anthropic.com)
+#   ATH_AI_APP_KEY      must match athAiAppKey in flutter/lib/desktop/pages/ath_assistant.dart
+#   ATH_AI_ADMIN_KEY    any long secret; opens https://<domain>/admin?key=...
+# Then add a domain in Dokploy pointing to this service on port 8090 with HTTPS.
+services:
+  ai-relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      - ANTHROPIC_API_KEY
+      - ATH_AI_APP_KEY
+      - ATH_AI_ADMIN_KEY
+      - ATH_AI_MODEL=${ATH_AI_MODEL:-claude-opus-5-5}
+      - ATH_AI_MAX_SESSIONS_PER_DAY=${ATH_AI_MAX_SESSIONS_PER_DAY:-40}
+    expose:
+      - "8090"
