@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "Purslane Tech Pte. Ltd." "\0"
-            VALUE "FileDescription", "sWeet-Support" "\0"
+            VALUE "CompanyName", "ATH Technology" "\0"
+            VALUE "FileDescription", "ATH Remote" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "rustdesk" "\0"
-            VALUE "LegalCopyright", "Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved." "\0"
-            VALUE "OriginalFilename", "rustdesk.exe" "\0"
-            VALUE "ProductName", "sWeet-Support" "\0"
+            VALUE "InternalName", "ATH-Remote" "\0"
+            VALUE "LegalCopyright", "Copyright © 2026 ATH Technology. All rights reserved." "\0"
+            VALUE "OriginalFilename", "ATH-Remote.exe" "\0"
+            VALUE "ProductName", "ATH Remote" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

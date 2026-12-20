@@ -1,5 +1,5 @@
-name: sWeet-Support Windows build
-# Builds the branded Windows x64 installer and publishes it to the "sweet-support" release.
+name: ATH Remote Windows build
+# Builds the ATH Remote Windows x64 installer and publishes it to the "ath-remote" release.
 
 on:
   workflow_dispatch:
@@ -13,4 +13,4 @@ jobs:
     secrets: inherit
     with:
       upload-artifact: true
-      upload-tag: "sweet-support"
+      upload-tag: "ath-remote"
